@@ -1,0 +1,6 @@
+.env
+.env.*
+__pycache__/
+*.pyc
+*.ics
+.hsv-update.lock

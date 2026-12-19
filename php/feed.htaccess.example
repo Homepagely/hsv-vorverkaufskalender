@@ -1,0 +1,6 @@
+AddType text/calendar .ics
+<IfModule mod_headers.c>
+    <FilesMatch "\.ics$">
+        Header set X-Robots-Tag "noindex"
+    </FilesMatch>
+</IfModule>
