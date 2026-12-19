@@ -14,3 +14,5 @@ Den HTTPS-Link als Kalender abonnieren (Google Kalender im Browser: Andere Kalen
 
 ## Lokaler Test
 `FEED_TOKEN=lokaler-test-token-12345 python server.py` und dann `curl -fsS http://localhost:8080/lokaler-test-token-12345/hsv.ics`.
+
+Für andere Vereine siehe [Vereinsprofile](../README.md#weitere-vereine).

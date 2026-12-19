@@ -3,7 +3,7 @@
 Der Cronjob liest die öffentliche [HSV-Ticketübersicht der Männer](https://www.hsv.de/tickets/ticketinfos). Der Kalender enthält nur Mitgliedervorverkäufe mit ausdrücklich genanntem Datum und Uhrzeit. Freier Verkauf, Anstoß, „Infos folgen“ oder „Hier buchen“ werden nicht als Termin behandelt. Ausgabe ist eine statische ICS; kein KI-Abo, keine Datenbank, kein Ticketshop-Login.
 
 ## Einrichten
-1. Auf dem Webhosting PHP 8.x mit Erweiterungen **DOM** und **cURL** prüfen. Skript in einen **beschreibbaren privaten Ordner außerhalb des Webroots** legen; dort legt es seinen Lock an. Statische ICS später in einen **eigenen öffentlichen Ordner** unter einer HTTPS-URL legen. Ein optionaler langer zufälliger Ordnername macht den Link weniger leicht auffindbar, ist aber keine Zugriffskontrolle.
+1. Auf dem Webhosting PHP 8.x mit Erweiterungen **DOM** und **cURL** prüfen. `update-hsv.php` und `club-profile.php` zusammen in einen **beschreibbaren privaten Ordner außerhalb des Webroots** legen; dort legt es seinen Lock an. Statische ICS später in einen **eigenen öffentlichen Ordner** unter einer HTTPS-URL legen. Ein optionaler langer zufälliger Ordnername macht den Link weniger leicht auffindbar, ist aber keine Zugriffskontrolle.
 2. Ersten Lauf per SSH oder im Hosting einmalig auslösen. Beispiel, Pfade ersetzen:
    ```sh
    /usr/bin/php /ABS/PRIVAT/hsv/update-hsv.php /ABS/WEBROOT/kalender/DATEINAME.ics
@@ -16,3 +16,5 @@ Fehler beim Abruf/Parsing überschreiben keinen bestehenden Kalender. Der CLI-Ex
 
 ## Tests
 `php test-hsv.php` prüft Mitgliedervorverkauf, Jahreswechsel, Sommerzeit, stabile UID und Layoutfehler. Optional `php test-hsv.php /ABS/HSV-Seite.html`. Auch das CLI akzeptiert eine **lokale** HTML-Datei als drittes Argument für einen Testlauf; diesen Parameter nicht im Cronjob setzen.
+
+Für andere Vereine siehe [Vereinsprofile](../README.md#weitere-vereine).

@@ -10,6 +10,8 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+require_once __DIR__ . '/club-profile.php';
+
 function clean(string $s): string
 {
     return trim(preg_replace('/[\s\x{00A0}]+/u', ' ', $s) ?? '');
@@ -176,10 +178,14 @@ function previousEvents(string $old): array
     return $events;
 }
 
-function renderCalendar(array $events, DateTimeImmutable $now, string $old = ''): string
+function renderCalendar(array $events, DateTimeImmutable $now, string $old = '', ?array $profile = null): string
 {
     $lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//HSV Vorverkaufskalender//DE',
         'CALSCALE:GREGORIAN','X-WR-CALNAME:HSV Mitgliedervorverkauf'];
+    if ($profile !== null) {
+        $lines[2] = 'PRODID:-//Vorverkaufskalender//DE';
+        $lines[4] = 'X-WR-CALNAME:' . icsText($profile['name']);
+    }
     $past = $now->sub(new DateInterval('P1D'));
     $prev = previousEvents($old);
     uasort($events, fn($a, $b) => [$a['start']->getTimestamp(), $a['title']] <=> [$b['start']->getTimestamp(), $b['title']]);
@@ -188,7 +194,7 @@ function renderCalendar(array $events, DateTimeImmutable $now, string $old = '')
         if ($sale < $past) {
             continue;
         }
-        $uid = substr(hash('sha256', $key), 0, 32) . '@hsv-vorverkauf';
+        $uid = substr(hash('sha256', $key), 0, 32) . ($profile === null ? '@hsv-vorverkauf' : '@vorverkaufskalender');
         $start = utcStamp($sale);
         $title = icsText($event['title']);
         $link = $event['source'];
@@ -204,14 +210,14 @@ function renderCalendar(array $events, DateTimeImmutable $now, string $old = '')
     return implode("\r\n", array_map('fold', $lines)) . "\r\n";
 }
 
-function fetchSource(): string
+function fetchSource(?array $profile = null): string
 {
-    $curl = curl_init(HSV_SOURCE);
+    $curl = curl_init($profile['source'] ?? HSV_SOURCE);
     $body = '';
     curl_setopt_array($curl, [
         CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_TIMEOUT => 25, CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_USERAGENT => 'HSV-Vorverkauf-Kalender/1.0',
-        CURLOPT_HTTPHEADER => ['Accept: text/html'],
+        CURLOPT_USERAGENT => 'Vorverkaufskalender/1.0',
+        CURLOPT_HTTPHEADER => [$profile === null ? 'Accept: text/html' : 'Accept: application/json'],
         CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
             if (strlen($body) + strlen($chunk) > MAX_HTML) {
                 return 0;
@@ -225,8 +231,8 @@ function fetchSource(): string
     $type = (string)curl_getinfo($curl, CURLINFO_CONTENT_TYPE);
     $err = curl_error($curl);
     curl_close($curl);
-    if ($result === false || $status !== 200 || stripos($type, 'text/html') !== 0 || $body === '') {
-        throw new RuntimeException("HSV-Abruf fehlgeschlagen (HTTP $status): $err");
+    if ($result === false || $status !== 200 || stripos($type, $profile === null ? 'text/html' : 'application/json') !== 0 || $body === '') {
+        throw new RuntimeException("Quellabruf fehlgeschlagen (HTTP $status): $err");
     }
     return $body;
 }
@@ -257,7 +263,7 @@ function replaceAtomically(string $file, string $content): void
 function runCli(array $argv): int
 {
     if (count($argv) < 2 || count($argv) > 3 || !str_starts_with($argv[1], '/') || !str_ends_with($argv[1], '.ics')) {
-        fwrite(STDERR, "Aufruf: php update-hsv.php /absoluter/pfad/kalender.ics [lokale-testdatei.html]\n");
+        fwrite(STDERR, "Aufruf: php update-hsv.php /absoluter/pfad/kalender.ics [lokale-testdatei]\n");
         return 2;
     }
     $dir = realpath(dirname($argv[1]));
@@ -276,23 +282,24 @@ function runCli(array $argv): int
         if (!flock($lock, LOCK_EX | LOCK_NB)) {
             throw new RuntimeException('Aktualisierung läuft bereits.');
         }
-        $html = isset($argv[2]) ? @file_get_contents($argv[2], false, null, 0, MAX_HTML+1) : fetchSource();
+        $profile = loadClubProfile(getenv('CLUB_PROFILE') ?: null);
+        $html = isset($argv[2]) ? @file_get_contents($argv[2], false, null, 0, MAX_HTML+1) : fetchSource($profile);
         if (!is_string($html) || strlen($html) > MAX_HTML) {
-            throw new RuntimeException('Test-HTML nicht lesbar oder zu groß.');
+            throw new RuntimeException('Testdatei nicht lesbar oder zu groß.');
         }
-        $events = parseHsv($html);
+        $events = $profile === null ? parseHsv($html) : parseClubJson($html, $profile);
         $old = is_file($file) ? file_get_contents($file) : '';
         if (!is_string($old)) {
             throw new RuntimeException('Bestehender Feed nicht lesbar.');
         }
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-        $new = renderCalendar($events, $now, $old);
+        $new = renderCalendar($events, $now, $old, $profile);
         $count = substr_count($new, "BEGIN:VEVENT\r\n");
         // Keine kommenden Termine still verlieren, wenn die Datumszeilen plötzlich verschwinden.
         if ($count === 0 && $old !== '') {
             foreach (previousEvents($old) as $previous) {
                 if (($previous['DTSTART'] ?? '') > utcStamp($now)) {
-                    throw new RuntimeException('HSV-Seite ohne kommende Termine; letzte Ausgabe beibehalten, Seite prüfen.');
+                    throw new RuntimeException('Quelle ohne kommende Termine; letzte Ausgabe beibehalten, Seite prüfen.');
                 }
             }
         }
@@ -302,7 +309,7 @@ function runCli(array $argv): int
         printf("%s | %d Termine | %s\n", $now->format(DATE_ATOM), $count, $new === $old ? 'unverändert' : 'aktualisiert');
         return 0;
     } catch (Throwable $e) {
-        fwrite(STDERR, 'HSV-Kalender nicht aktualisiert: ' . $e->getMessage() . "\n");
+        fwrite(STDERR, 'Kalender nicht aktualisiert: ' . $e->getMessage() . "\n");
         return 1;
     } finally {
         fclose($lock);

@@ -1,0 +1,23 @@
+{
+  "events": [
+    {
+      "id": "2027-01-30-heim-01",
+      "kind": "member_presale",
+      "starts_at": "2027-01-12T10:00:00+01:00",
+      "title": "Beispiel FC gegen Muster SV: Mitgliedervorverkauf",
+      "url": "https://example.org/tickets/heim-01"
+    },
+    {
+      "id": "2027-01-30-heim-01-free",
+      "kind": "general_sale",
+      "starts_at": "2027-01-15T10:00:00+01:00",
+      "title": "Beispiel FC gegen Muster SV: Freier Vorverkauf"
+    },
+    {
+      "id": "2027-01-30-heim-01-kickoff",
+      "kind": "kickoff",
+      "starts_at": "2027-01-30T15:30:00+01:00",
+      "title": "Beispiel FC gegen Muster SV: Anstoß"
+    }
+  ]
+}

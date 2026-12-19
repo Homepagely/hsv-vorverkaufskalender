@@ -3,13 +3,18 @@ from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib, os, re, threading
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from club_profile import load_profile, parse_json_feed
 from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlsplit
 
 SOURCE = "https://www.hsv.de/tickets/ticketinfos"
 BERLIN = ZoneInfo("Europe/Berlin")
 UTC = timezone.utc
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 KINDS = re.compile(r"(Mitgl\.?\s*[-–]?\s*VVK|Mitglieder\s*[-–]?\s*Vorverkauf|Freier\s+(?:VVK|Vorverkauf))\s*:", re.I)
 START = re.compile(r"(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?\s*(?:ab|um)\s*(\d{1,2})(?:[.:](\d{2}))?\s*Uhr\b",re.I)
 MATCH = re.compile(r"(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)")
@@ -76,36 +81,43 @@ def fold(line):
         current+=c
     return "\r\n".join(lines+[current])
 def stamp(d): return d.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
-def ical(events,now):
+def ical(events,now,profile=None):
     lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Private Tools//HSV Vorverkauf//DE","CALSCALE:GREGORIAN","X-WR-CALNAME:HSV Ticketvorverkauf"]
+    if profile:
+        lines[2] = "PRODID:-//Vorverkaufskalender//DE"
+        lines[-1] = "X-WR-CALNAME:" + esc(profile["name"])
     for key,(sale,title,link) in sorted(events.items(),key=lambda x:x[1][0]):
         if sale<now-timedelta(days=1): continue
-        uid=hashlib.sha256(key.encode()).hexdigest()[:32]+"@hsv-vorverkauf"
+        uid=hashlib.sha256(key.encode()).hexdigest()[:32]+("@vorverkaufskalender" if profile else "@hsv-vorverkauf")
         lines.extend(["BEGIN:VEVENT","UID:"+uid,"DTSTAMP:"+stamp(now),"DTSTART:"+stamp(sale),
                       "DTEND:"+stamp(sale+timedelta(minutes=15)),"SUMMARY:"+esc(title),
-                      "DESCRIPTION:"+esc("Offizieller HSV-Vorverkaufsbeginn. Quelle: "+link),
+                      "DESCRIPTION:"+esc("Veröffentlichter Vorverkaufsbeginn. Quelle: "+link),
                       "URL:"+link,"TRANSP:TRANSPARENT","END:VEVENT"])
     return ("\r\n".join(map(fold,lines+["END:VCALENDAR"]))+"\r\n").encode()
 def main():
-    cache=Path(os.environ.get("ICS_CACHE","/tmp/hsv.ics")); lock=threading.Lock()
+    lock=threading.Lock()
     token=os.environ.get("FEED_TOKEN","").strip()
     if not re.fullmatch(r"[a-zA-Z0-9_-]{20,}",token): raise SystemExit("FEED_TOKEN setzen (mindestens 20 URL-sichere Zeichen)")
-    route="/"+token+"/hsv.ics"
+    profile=load_profile(os.environ.get("CLUB_PROFILE"))
+    source=profile["source"] if profile else SOURCE
+    route="/"+token+"/"+(profile["id"] if profile else "hsv")+".ics"
     interval=max(900, int(os.environ.get("CHECK_SECONDS", "604800")))
     include_free=os.environ.get("INCLUDE_FREE", "0") == "1"
+    cache=Path(os.environ.get("ICS_CACHE","/tmp/"+(profile["id"] if profile else "hsv")+".ics"))
     def refresh():
         try:
-            with urlopen(Request(SOURCE,headers={"User-Agent":"HSV-Vorverkauf-Kalender/1.0","Accept":"text/html"}),timeout=25) as r:
+            with build_opener(NoRedirect()).open(Request(source,headers={"User-Agent":"Vorverkaufskalender/1.0","Accept":"application/json" if profile else "text/html"}),timeout=25) as r:
                 body=r.read(8_000_001)
                 if len(body)>8_000_000: raise ValueError("HTML zu groß")
-                events=parse(body.decode(r.headers.get_content_charset() or "utf-8"), include_free=include_free)
+                decoded=body.decode(r.headers.get_content_charset() or "utf-8")
+                events=parse_json_feed(decoded,profile) if profile else parse(decoded,include_free=include_free)
             now=datetime.now(UTC)
-            payload=ical(events,now)
+            payload=ical(events,now,profile)
             if not events and cache.exists() and b"BEGIN:VEVENT" in cache.read_bytes(): raise ValueError("Unerwartet leer, letzter Feed bleibt erhalten")
             cache.parent.mkdir(parents=True,exist_ok=True)
             temp=cache.with_suffix(".tmp"); temp.write_bytes(payload); temp.replace(cache)
             print(f"{now.isoformat()} OK: {payload.count(b'BEGIN:VEVENT')} Termine",flush=True)
-        except Exception as e: print(f"HSV-Abruf fehlgeschlagen: {e}",flush=True)
+        except Exception as e: print(f"Quellabruf fehlgeschlagen: {e}",flush=True)
     def updater():
         while True:
             with lock: refresh()

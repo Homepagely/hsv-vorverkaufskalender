@@ -56,3 +56,22 @@ if (isset($argv[1])) {
         printf("%s %s\n", $event['start']->format('d.m.Y H:i T'), $event['title']);
     }
 }
+
+$examples = dirname(__DIR__) . '/examples';
+$profile = loadClubProfile($examples . '/verein.profile.json');
+$fixture = json_decode(file_get_contents($examples . '/vereinstermine.json'), true, 32, JSON_THROW_ON_ERROR);
+$custom = parseClubJson(json_encode($fixture, JSON_THROW_ON_ERROR), $profile);
+$output = renderCalendar($custom, $now, '', $profile);
+must(count($custom) === 1 && str_contains($output, 'DTSTART:20270112T090000Z'), 'nur Mitgliedertermin mit richtiger Zeitzone');
+must(str_contains($output, 'X-WR-CALNAME:Beispiel FC') && !str_contains($output, 'Freier Vorverkauf'), 'Vereinsname und Filter');
+$fixture['events'][0]['starts_at'] = '2027-01-13T10:00:00+01:00';
+$moved = renderCalendar(parseClubJson(json_encode($fixture, JSON_THROW_ON_ERROR), $profile), $now, $output, $profile);
+must(array_keys(previousEvents($output)) === array_keys(previousEvents($moved)) && str_contains($moved, 'SEQUENCE:1'), 'Vereinstermin aktualisiert statt dupliziert');
+$fixture['events'][0]['starts_at'] = '2027-01-13T10:00:00';
+try {
+    parseClubJson(json_encode($fixture, JSON_THROW_ON_ERROR), $profile);
+    must(false, 'Vereinstermin ohne UTC-Offset ablehnen');
+} catch (RuntimeException $error) {
+    must(str_contains($error->getMessage(), 'UTC-Offset'), 'Fehlender UTC-Offset erkannt');
+}
+echo "Vereinsprofil-Tests bestanden\n";

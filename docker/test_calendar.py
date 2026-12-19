@@ -18,3 +18,25 @@ try: parse("<html>outage</html>")
 except ValueError: pass
 else: raise AssertionError("changed layout accepted")
 print("Parser/ICS tests OK")
+
+from pathlib import Path
+import json
+from club_profile import load_profile, parse_json_feed
+examples = Path(__file__).resolve().parents[1] / "examples"
+profile = load_profile(examples / "verein.profile.json")
+fixture = json.loads((examples / "vereinstermine.json").read_text())
+custom = parse_json_feed(json.dumps(fixture), profile)
+output = ical(custom, now, profile)
+assert len(custom) == 1 and b"DTSTART:20270112T090000Z" in output
+assert b"X-WR-CALNAME:Beispiel FC" in output and b"Freier Vorverkauf" not in output
+fixture["events"][0]["starts_at"] = "2027-01-13T10:00:00+01:00"
+moved = ical(parse_json_feed(json.dumps(fixture), profile), now, profile)
+assert re.search(rb"UID:[^\r]+", output)[0] == re.search(rb"UID:[^\r]+", moved)[0]
+fixture["events"][0]["starts_at"] = "2027-01-13T10:00:00"
+try:
+    parse_json_feed(json.dumps(fixture), profile)
+except ValueError:
+    pass
+else:
+    raise AssertionError("timezone missing")
+print("Club profile tests OK")
