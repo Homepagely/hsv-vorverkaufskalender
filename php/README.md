@@ -10,11 +10,11 @@ Der Cronjob liest die öffentliche [HSV-Ticketübersicht der Männer](https://ww
    ```
    Der Ausgabeordner muss bereits existieren. Nicht die PHP-Datei oder den internen Ordner öffentlich freigeben. Nur die fertige ICS im Freigabeordner ablegen. Optional die Datei `feed.htaccess.example` als Hinweis für die Apache-Konfiguration verwenden; vorhandene `.htaccess` nicht überschreiben.
 3. Den gleichen Befehl [in konsoleH als Cronjob](https://docs.hetzner.com/managed/administration-on-konsoleh/cronmanager/) hinterlegen, z. B. montags um 08:00 Uhr (Zeitzone der Umgebung prüfen). Nicht zusätzlich einen zweiten Job per SSH einrichten. PHP-Pfad und tatsächlichen Hosting-User prüfen. Fehlermeldungen an deine Admin-Adresse konfigurieren.
-4. Über HTTPS prüfen, dass genau der Feed mit `BEGIN:VCALENDAR` und dem Kalenderinhalt erreichbar ist. Phil abonniert die **URL** einmal in seinem Kalender, statt die Datei einmalig zu importieren. Abruf der Website und Kalender-Aktualisierung sind getrennt. Der Client kann zeitversetzt aktualisieren.
+4. Über HTTPS prüfen, dass genau der Feed mit `BEGIN:VCALENDAR` und dem Kalenderinhalt erreichbar ist. Abonnenten fügen die **URL** einmal zu ihrem Kalender hinzu, statt die Datei einmalig zu importieren. Abruf der Website und Kalender-Aktualisierung sind getrennt. Der Client kann zeitversetzt aktualisieren.
 
 Fehler beim Abruf/Parsing überschreiben keinen bestehenden Kalender. Der CLI-Exitcode ist dann ungleich null, sodass der Cronjob Fehler melden kann. Bei unveränderten Daten bleibt die Datei unverändert. Geänderte Starts behalten eine stabile UID und erhöhen SEQUENCE.
 
 ## Tests
-`php test-hsv.php` prüft Mitgliedervorverkauf, Jahreswechsel, Sommerzeit, stabile UID und Layoutfehler. Optional `php test-hsv.php /ABS/HSV-Seite.html`. Auch das CLI akzeptiert eine **lokale** HTML-Datei als drittes Argument für einen Testlauf; diesen Parameter nicht im Cronjob setzen.
+`php test-hsv.php` prüft Mitgliedervorverkauf, Jahreswechsel, Sommerzeit, stabile UID und Layoutfehler. Optional `php test-hsv.php /ABS/HSV-Seite.html`. Auch das CLI akzeptiert eine **lokale** Testdatei als drittes Argument: im HSV-Modus HTML und mit `CLUB_PROFILE` das passende Termin-JSON. Immer einen separaten Testpfad für die ICS nutzen. Diesen Parameter nicht im Cronjob setzen.
 
 Für andere Vereine siehe [Vereinsprofile](../README.md#weitere-vereine).
