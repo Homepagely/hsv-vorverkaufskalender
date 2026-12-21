@@ -9,10 +9,19 @@ Kleiner eigenständiger Dienst ohne KI, Datenbank oder Kalender-Login. Er liest 
 4. Für den letzten erfolgreichen Stand nach Neustarts einen persistenten Ordner /data einhängen und ICS_CACHE=/data/hsv.ics setzen; er muss für UID 10001 schreibbar sein. Ohne Volume liegt die Datei in /tmp.
 5. Nach Start per HTTPS auf /<FEED_TOKEN>/hsv.ics prüfen. Ohne korrektes Token antwortet der Dienst 404. Die URL nur mit den gewünschten Abonnenten teilen. Bei Parser-/Netzfehlern bleibt der letzte erfolgreiche Feed erhalten; wenn noch kein Feed erzeugt wurde, antwortet der Dienst mit 503. Logs mit OK und Terminzahlen prüfen. Reverse-Proxy-Access-Logs für den Feed-Pfad nicht öffentlich machen.
 
+## Optionale Vereinsauswahl
+
+- `MULTI_CLUB=1` schaltet `/auswahl/` und die dort erzeugten **öffentlichen** Sammelfeeds ein. Ohne diesen Schalter bleiben diese Pfade 404. Bestehende token-geschützte URLs (und `INCLUDE_FREE` für das bestehende HSV-Abo) ändern sich nicht. Nicht zusammen mit `CLUB_PROFILE` aktivieren.
+- Optional `PUBLIC_BASE_URL=https://kalender.example.org` setzen, damit die Auswahlseite einen absoluten Link mit deiner öffentlichen HTTPS-Domain ausgibt. Andernfalls nutzt sie einen relativen Link, dessen Adresse der Browser beim Kopieren vervollständigt.
+- Die Vereinsprofile unter `docker/clubs/` werden beim Start geladen. Pro Verein wird die Quelle nach dem Start standardmäßig täglich aktualisiert (`MULTI_CHECK_SECONDS=86400`, Minimum 900 Sekunden). Bei einem Fehler wird der letzte erfolgreiche Stand weiter ausgeliefert und nach 15 Minuten erneut geprüft. Die Abonnenten lösen selbst keine Abrufe der Vereinsseiten aus.
+- Optional `MULTI_CACHE_DIR=/data/club-calendars` auf einem für UID 10001 schreibbaren Volume setzen. Standard: Ordner `club-calendars` neben `ICS_CACHE` (ohne eigenes Volume also `/tmp/club-calendars`). Ohne Volume geht der Zwischenspeicher beim Austausch des Containers verloren. Ist beim Erststart ein ausgewählter Verein noch nicht geladen, antwortet der kombinierte Feed mit 503 anstatt still Termine wegzulassen. Andere Vereine und der bisherige Feed sind davon unabhängig.
+- Beispielauswahl: `/auswahl.ics?club=hsv%3Amember&club=hertha%3Aboth`. Es sind nur bekannte Vereins-IDs und je Verein unterstützte Phasen zulässig.
+- Das bestehende `/healthz` prüft weiterhin nur die Verfügbarkeit des Einzelabos. Für den Sammelfeed nach dem Deploy die Auswahlseite und den erzeugten Link prüfen.
+
 ## Kalender abonnieren
 Den HTTPS-Link als Kalender abonnieren (Google Kalender im Browser: Andere Kalender → Per URL; Apple Kalender: Kalenderabonnement). Nicht als Datei importieren. Abruf der HSV-Seite und Aktualisierung durch die Kalender-App laufen getrennt. Der Client kann verspätet aktualisieren; für einen sofortigen Hinweis bei Veröffentlichung wäre zusätzlich ein Push nötig.
 
 ## Lokaler Test
 `FEED_TOKEN=lokaler-test-token-12345 python server.py` und dann `curl -fsS http://localhost:8080/lokaler-test-token-12345/hsv.ics`.
 
-Für andere Vereine siehe [Vereinsprofile und Offline-Vorschau](../README.md#weitere-vereine).
+Für andere Vereine siehe [Vereinsprofile und Offline-Vorschau](../README.md#einzelvereinsprofile-für-docker-und-php).

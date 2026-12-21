@@ -17,4 +17,4 @@ Fehler beim Abruf/Parsing überschreiben keinen bestehenden Kalender. Der CLI-Ex
 ## Tests
 `php test-hsv.php` prüft Mitgliedervorverkauf, Jahreswechsel, Sommerzeit, stabile UID und Layoutfehler. Optional `php test-hsv.php /ABS/HSV-Seite.html`. Auch das CLI akzeptiert eine **lokale** Testdatei als drittes Argument: im HSV-Modus HTML und mit `CLUB_PROFILE` das passende Termin-JSON. Immer einen separaten Testpfad für die ICS nutzen. Diesen Parameter nicht im Cronjob setzen.
 
-Für andere Vereine siehe [Vereinsprofile](../README.md#weitere-vereine).
+Für andere Vereine siehe [Vereinsprofile](../README.md#einzelvereinsprofile-für-docker-und-php).

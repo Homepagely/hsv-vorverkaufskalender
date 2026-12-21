@@ -1,0 +1,7 @@
+{
+  "id": "hsv",
+  "name": "Hamburger SV",
+  "source": "https://www.hsv.de/tickets/ticketinfos",
+  "adapter": "hsv",
+  "phases": ["member", "general"]
+}

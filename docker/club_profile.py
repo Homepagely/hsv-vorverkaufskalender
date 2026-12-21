@@ -25,7 +25,7 @@ def load_profile(path):
         raise ValueError("Ungültiges Vereinsprofil (Adapter json, eindeutige ID außer hsv)")
     return {"id": data["id"], "name": clean_title(data.get("name")), "source": https_url(data.get("source"))}
 
-def parse_json_feed(body, profile):
+def parse_json_sales(body, profile, kinds=("member_presale", "general_sale")):
     data = json.loads(body)
     if not isinstance(data, dict) or not isinstance(data.get("events"), list) or len(data["events"]) > 1000:
         raise ValueError("Unerwartetes JSON-Format (events)")
@@ -41,11 +41,18 @@ def parse_json_feed(body, profile):
         kind = entry.get("kind")
         if kind not in ("member_presale", "general_sale", "kickoff"):
             raise ValueError("Unbekannte Terminart")
-        if kind != "member_presale":
+        if kind not in kinds:
             continue
         stamp = entry.get("starts_at")
         if not isinstance(stamp, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})", stamp):
             raise ValueError("Termin braucht Datum, Uhrzeit und UTC-Offset")
         start = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        events[profile["id"] + "|" + eid] = (start, clean_title(entry.get("title")), https_url(entry.get("url", profile["source"])))
+        events[eid] = (kind, start, clean_title(entry.get("title")), https_url(entry.get("url", profile["source"])))
     return events
+
+
+def parse_json_feed(body, profile):
+    return {
+        profile["id"] + "|" + eid: (start, title, url)
+        for eid, (_, start, title, url) in parse_json_sales(body, profile, ("member_presale",)).items()
+    }
