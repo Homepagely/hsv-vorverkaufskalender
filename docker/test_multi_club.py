@@ -144,4 +144,3 @@ if __name__ == "__main__":
     test_adapters()
     test_http()
     print("Vereinsauswahl, Verkaufsphasen, Abolink, Fehlerfälle und alter Feed geprüft")
-

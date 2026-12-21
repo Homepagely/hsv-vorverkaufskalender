@@ -273,4 +273,3 @@ def form_selection(query, clubs):
     if not result:
         raise ValueError("Wähle mindestens einen Verein.")
     return result
-
