@@ -94,6 +94,44 @@ def ical(events,now,profile=None):
                       "DESCRIPTION:"+esc("Veröffentlichter Vorverkaufsbeginn. Quelle: "+link),
                       "URL:"+link,"TRANSP:TRANSPARENT","END:VEVENT"])
     return ("\r\n".join(map(fold,lines+["END:VCALENDAR"]))+"\r\n").encode()
+def make_handler(route, cache):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            if path not in (route, "/healthz"):
+                self.send_error(404)
+                return
+            try:
+                body = cache.read_bytes()
+            except FileNotFoundError:
+                body = b""
+            if path == "/healthz":
+                ready = body.startswith(b"BEGIN:VCALENDAR\r\n") and body.endswith(b"END:VCALENDAR\r\n")
+                self.send_response(200 if ready else 503)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Robots-Tag", "noindex")
+                self.end_headers()
+                self.wfile.write(b"ready\n" if ready else b"not ready\n")
+                return
+            if not body:
+                self.send_error(503, "Kalender noch nicht geladen")
+                return
+            tag = '"' + hashlib.sha256(body).hexdigest() + '"'
+            unchanged = self.headers.get("If-None-Match") == tag
+            self.send_response(304 if unchanged else 200)
+            self.send_header("ETag", tag)
+            self.send_header("Content-Type", "text/calendar; charset=utf-8")
+            self.send_header("Cache-Control", "private, max-age=300")
+            self.send_header("X-Robots-Tag", "noindex")
+            self.end_headers()
+            if not unchanged:
+                self.wfile.write(body)
+    return Handler
+
 def main():
     lock=threading.Lock()
     token=os.environ.get("FEED_TOKEN","").strip()
@@ -122,20 +160,6 @@ def main():
         while True:
             with lock: refresh()
             threading.Event().wait(interval)
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self,*args): pass
-        def do_GET(self):
-            if urlsplit(self.path).path!=route: self.send_error(404); return
-            try: body=cache.read_bytes()
-            except FileNotFoundError: self.send_error(503,"Kalender noch nicht geladen"); return
-            tag='"'+hashlib.sha256(body).hexdigest()+'"'
-            self.send_response(304 if self.headers.get("If-None-Match")==tag else 200)
-            self.send_header("ETag",tag)
-            self.send_header("Content-Type","text/calendar; charset=utf-8")
-            self.send_header("Cache-Control","private, max-age=300")
-            self.send_header("X-Robots-Tag","noindex")
-            self.end_headers()
-            if self.headers.get("If-None-Match")!=tag: self.wfile.write(body)
     threading.Thread(target=updater,daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0",int(os.environ.get("PORT","8080"))),Handler).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0",int(os.environ.get("PORT","8080"))),make_handler(route, cache)).serve_forever()
 if __name__=="__main__": main()

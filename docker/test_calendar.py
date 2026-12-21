@@ -40,3 +40,47 @@ except ValueError:
 else:
     raise AssertionError("timezone missing")
 print("Club profile tests OK")
+
+# Separate club IDs prevent collisions even when upstream IDs are the same.
+fixture["events"][0]["starts_at"] = "2027-01-12T10:00:00+01:00"
+other = dict(profile, id="muster-sv", name="Muster SV")
+other_feed = ical(parse_json_feed(json.dumps(fixture), other), now, other)
+assert re.search(rb"UID:[^\r]+", output)[0] != re.search(rb"UID:[^\r]+", other_feed)[0]
+
+# Exercise production HTTP routing without making any source request.
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from tempfile import TemporaryDirectory
+from threading import Thread
+from server import make_handler
+
+with TemporaryDirectory() as tmp:
+    cache = Path(tmp) / "beispiel-fc.ics"
+    route = "/lokaler-test-token-12345/beispiel-fc.ics"
+    host = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(route, cache))
+    worker = Thread(target=host.serve_forever, daemon=True)
+    worker.start()
+
+    def get(path, headers=None):
+        with_connection = HTTPConnection("127.0.0.1", host.server_port, timeout=3)
+        try:
+            with_connection.request("GET", path, headers=headers or {})
+            response = with_connection.getresponse()
+            return response.status, response.getheaders(), response.read()
+        finally:
+            with_connection.close()
+
+    try:
+        assert get("/healthz")[0] == 503
+        assert get(route)[0] == 503
+        cache.write_bytes(output)
+        assert get("/healthz")[2] == b"ready\n"
+        assert get("/")[0] == get("/beispiel-fc.ics")[0] == get(route.replace("beispiel-fc", "muster-sv"))[0] == 404
+        status, headers, body = get(route)
+        assert status == 200 and body == output
+        assert get(route, {"If-None-Match": dict(headers)["ETag"]})[0] == 304
+    finally:
+        host.shutdown()
+        host.server_close()
+        worker.join(timeout=3)
+print("Club feed and health checks OK")
