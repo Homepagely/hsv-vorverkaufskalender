@@ -1,0 +1,7 @@
+{
+  "id": "hertha",
+  "name": "Hertha BSC",
+  "source": "https://www.herthabsc.com/de/tickets/tageskarten-termine",
+  "adapter": "hertha",
+  "phases": ["member", "general"]
+}
