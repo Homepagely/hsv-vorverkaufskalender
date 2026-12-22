@@ -26,3 +26,9 @@ Der Kalender braucht eine offizielle, ohne Login erreichbare Quelle. Ein PR kann
    ```
 
 Adressen im Browser sind ausschließlich die in Git geprüften Vereins-IDs; der Dienst akzeptiert keine beliebigen URLs. Quelladressen werden nur im Hintergrund vom Server geladen. Wenn die Quelle kein offizielles JSON im vereinbarten Format liefert, kann ein vertrauenswürdiger vorgeschalteter Job das Format übersetzen; andernfalls ist ein HTML-Adapter nötig.
+
+## PR mit reproduzierbarer Fixture
+
+Kopiere für HTML die Struktur von [BVB-Profil](docker/clubs/bvb.json) und [BVB-Fixture](docker/fixtures/bvb.html). Verwende erfundene Werte in `docker/fixtures/<id>.html` und behalte die relevanten Spalten, Platzhalter und Formatierungen bei. Für JSON siehe [Terminbeispiel](examples/vereinstermine.json). Jede Phase braucht eine eigene unveränderliche Termin-ID.
+
+Ergänze in `docker/test_multi_club.py` eine Testfunktion und rufe sie im Hauptblock auf. Prüfe erwartete Anzahl und Berliner Zeit samt UTC-Offset, doppelte Zeilen, Verschiebung mit gleicher UID, fehlende Uhrzeit, Verlosung, vertauschte Spalten und den letzten guten Cache nach Fehlern. Beschreibe in [QUELLEN.md](QUELLEN.md), welche Wettbewerbe und Phasen zuverlässig erfasst werden. Keine Live-Abrufe in Tests. Bei PHP-Änderungen zusätzlich `php php/test-hsv.php` lokal ausführen. Eröffne den PR mit Quelle, Fixture-Pfad, Grenzen und Testergebnissen.

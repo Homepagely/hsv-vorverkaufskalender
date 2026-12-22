@@ -1,0 +1,7 @@
+{
+  "id": "bvb",
+  "name": "Borussia Dortmund (Bundesliga)",
+  "source": "https://www.bvb.de/de/de/tickets/ticket-informationen/vorverkaufstermine.html",
+  "adapter": "bvb",
+  "phases": ["member", "general"]
+}

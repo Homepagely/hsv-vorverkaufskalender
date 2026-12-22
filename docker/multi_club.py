@@ -75,6 +75,72 @@ def four_digit_year(value):
     return int(value) + (2000 if len(value) == 2 else 0)
 
 
+BVB_HEADER = ["Datum", "Anstoß", "Gegner", "Wettbewerb", "Mitglieder-Vorverkauf", "Freier Vorverkauf"]
+BVB_SALE = re.compile(
+    r"(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2}),\s*(\d{1,2})(?::(\d{2}))? Uhr"
+    r"(?: \(\d+ Tickets? pro (?:Mitglied|BVB-Fan)\))?"
+)
+
+
+def berlin_start(year, month, day, hour, minute):
+    start = datetime(four_digit_year(year), int(month), int(day), int(hour), int(minute or 0), tzinfo=BERLIN)
+    if start.utcoffset() != start.replace(fold=1).utcoffset():
+        raise ValueError("Keine eindeutige Berliner Uhrzeit")
+    return start
+
+
+def parse_bvb(html, club, table_class):
+    table = table_class()
+    table.feed(html)
+    events = {}
+    in_listing = False
+    matches = 0
+    for row in table.rows:
+        cells = [cell[0] for cell in row]
+        if len(cells) == 6 and cells[:4] == BVB_HEADER[:4]:
+            # The public HTML sometimes contains literal nonbreaking markup.
+            cells[4] = re.sub(r"%/?nb%|\s", "", cells[4])
+            if cells != BVB_HEADER:
+                raise ValueError("BVB-Verkaufsspalten prüfen")
+            in_listing = True
+            continue
+        if not in_listing:
+            continue
+        if len(cells) != 6:
+            raise ValueError("BVB-Tabellenstruktur prüfen")
+        date, _, opponent, competition, member, general = cells
+        if competition != "Bundesliga" or date == "tba":
+            continue
+        game = MATCH_DATE.fullmatch(date)
+        teams = re.fullmatch(r"(.+) \(([HA])\)", opponent)
+        if not game or not teams:
+            raise ValueError("BVB-Spielzeile prüfen")
+        day, month, year = game.groups()
+        game_day = datetime(four_digit_year(year), int(month), int(day)).date()
+        season = game_day.year - (game_day.month < 7)
+        rival, venue = teams.groups()
+        title = f"BVB – {rival}" if venue == "H" else f"{rival} – BVB"
+        matches += 1
+        for phase, value in (("member", member), ("general", general)):
+            if value in ("", "–", "-", "—", "tba"):
+                continue
+            sale = BVB_SALE.fullmatch(value)
+            if not sale:
+                raise ValueError("Unbekannte BVB-Verkaufsangabe")
+            d, m, y, hh, mm = sale.groups()
+            start = berlin_start(y, m, d, hh, mm)
+            if not timedelta(0) <= game_day - start.date() <= timedelta(days=120):
+                raise ValueError("BVB-Verkaufsdatum außerhalb des erwarteten Fensters")
+            key = f"{season}|{venue}|{rival.casefold()}|{phase}"
+            event = Event(phase, start, clean_title(f"{title}: {PHASES[phase]}"), club["source"])
+            if key in events and events[key] != event:
+                raise ValueError("Widersprüchliche BVB-Termine")
+            events[key] = event
+    if not matches:
+        raise ValueError("Keine datierten BVB-Bundesligaspiele gefunden")
+    return events
+
+
 def parse_hertha(html, club, table_class):
     table = table_class()
     table.feed(html)
@@ -99,7 +165,7 @@ def parse_hertha(html, club, table_class):
         for marker in CAST.finditer(info):
             label, day, month, yr, hh, mm = marker.groups()
             phase = "general" if label.casefold().startswith("freier ") else "member"
-            start = datetime(four_digit_year(yr), int(month), int(day), int(hh), int(mm or 0), tzinfo=BERLIN)
+            start = berlin_start(yr, month, day, hh, mm)
             if not timedelta(0) <= game_day - start.date() <= timedelta(days=120):
                 raise ValueError("Hertha-Verkaufsdatum liegt außerhalb des erwarteten Fensters")
             event_id = f"{season}|{int(day_no)}|{phase}"
@@ -126,7 +192,12 @@ def make_adapters(parse_hsv, table_class):
             for eid, (kind, start, title, url) in parse_json_sales(body, club).items()
         }
 
-    return {"hsv": hsv, "hertha": lambda html, club: parse_hertha(html, club, table_class), "json": json_adapter}
+    return {
+        "hsv": hsv,
+        "hertha": lambda html, club: parse_hertha(html, club, table_class),
+        "bvb": lambda html, club: parse_bvb(html, club, table_class),
+        "json": json_adapter,
+    }
 
 
 def read_snapshot(path):
@@ -154,7 +225,8 @@ def refresh_club(club, adapters, directory, fetch, now):
     events = {eid: event for eid, event in events.items() if event.phase in club["phases"]}
     path = cache_file(directory, club["id"])
     previous = read_snapshot(path)
-    if previous and not events and any(event.start >= now for event in previous.events.values()):
+    if (previous and any(event.start >= now for event in previous.events.values())
+            and not any(event.start >= now for event in events.values())):
         raise ValueError("Unerwartet leer, letzter Stand bleibt erhalten")
     directory.mkdir(parents=True, exist_ok=True)
     data = {
@@ -182,7 +254,7 @@ def refresh_club(club, adapters, directory, fetch, now):
 def parse_selection(query, clubs):
     if len(query) > 4096:
         raise ValueError("Auswahl zu lang")
-    pairs = parse_qsl(query, strict_parsing=True, max_num_fields=len(clubs), errors="strict")
+    pairs = parse_qsl(query, strict_parsing=True, max_num_fields=len(clubs), errors="strict", keep_blank_values=True)
     result = {}
     for key, value in pairs:
         club_id, _, mode = value.partition(":")
@@ -218,9 +290,9 @@ def public_base(value):
 
 
 def selector_page(clubs, selection, base, error=""):
+    options = [("member", "Nur Mitglieder"), ("general", "Nur freier Verkauf"), ("both", "Beide")]
     groups = []
     for club_id, club in clubs.items():
-        options = [("member", "Nur Mitglieder"), ("general", "Nur freier Verkauf"), ("both", "Beide")]
         fields = ['<option value="">Nicht abonnieren</option>']
         for mode, label in options:
             if MODES[mode] <= club["phases"]:
@@ -236,8 +308,14 @@ def selector_page(clubs, selection, base, error=""):
     elif selection:
         query = urlencode([("club", f"{club}:{mode}") for club, mode in selection.items()])
         link = escape(f"{base}/auswahl.ics?{query}")
+        labels = dict(options)
+        summary = "".join(
+            f"<li>{escape(clubs[key]['name'])} · {labels[mode]}</li>"
+            for key, mode in selection.items()
+        )
         result = (
-            '<div class="result"><p><a href="' + link + '">Kalenderlink</a></p>'
+            f'<div class="result"><strong>Dein öffentliches Abo</strong><ul>{summary}</ul>'
+            '<p><a href="' + link + '">Kalenderlink (.ics)</a></p>'
             '<p>Kopiere die Linkadresse und füge sie in deiner Kalender-App als Abonnement ein. '
             'Nicht einmalig importieren.</p></div>'
         )
@@ -254,7 +332,7 @@ select,button{{font:inherit;padding:.6rem .8rem;border:1px solid #7295be;border-
 select{{background:#111720;color:inherit}}button{{background:#b3d4ff;color:#111720;font-weight:700;cursor:pointer}}
 a{{color:#c3ddff}}.result{{margin-top:1rem}}.result p{{margin:.25rem 0}}
 </style></head>
-<body><main><small>Codeshadow · Vereinskalender</small><h1>Ticket­vorverkauf abonnieren</h1>
+<body><main><small>Codeshadow · Vereinskalender · Beta</small><h1>Ticket­vorverkauf abonnieren</h1>
 <p>Wähle Vereine und Verkaufsphasen. Du bekommst einen Kalenderlink für deine Auswahl.</p>
 <form action="/auswahl/" method="get">{"".join(groups)}<button type="submit">Kalenderlink erstellen</button></form>
 {result}<p><small>Unabhängiges Projekt. Wir übernehmen nur veröffentlichte Verkaufsstarts. Die Kalender-App aktualisiert nach ihrem eigenen Zeitplan.</small></p>

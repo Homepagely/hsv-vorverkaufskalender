@@ -17,13 +17,18 @@ Beide Varianten brauchen ausgehenden HTTPS-Zugriff auf die jeweilige Datenquelle
 | --- | --- | --- |
 | Hamburger SV (Männer) | Öffentliche HSV-Ticketübersicht | Direkt im Projekt enthalten |
 | Hertha BSC (Männer, Heimspiele der Liga) | [Tageskarten-Termine](https://www.herthabsc.com/de/tickets/tageskarten-termine) | In der optionalen Docker-Vereinsauswahl enthalten |
+| Borussia Dortmund (Bundesliga, datierte Heim- und Auswärtsspiele) | [Vorverkaufstermine](https://www.bvb.de/de/de/tickets/ticket-informationen/vorverkaufstermine.html) | Docker-Vereinsauswahl (Beta) |
 | Weitere Vereine | Verlässliche öffentliche Quelle | Per [Pull Request ergänzbar](CONTRIBUTING.md) |
+
+## Beta offline ausprobieren
+
+Im Repo-Hauptordner mit Python und Zeitzonendaten `python3 docker/demo.py` starten und [die lokale Auswahl öffnen](http://127.0.0.1:8765/auswahl/). Alle drei Vereine mit „Beide“ ergeben acht Demo-Termine. Nur feste Fixtures mit Stand 21.12.2026, keine externen Abrufe. Mit Strg+C beenden. [Quellenprüfung und Grenzen](QUELLEN.md).
 
 ## Vereinsauswahl: ein Link für mehrere Vereine
 
 In der Docker-Version kann der Betreiber die [Vereinsauswahl aktivieren](docker/README.md#optionale-vereinsauswahl). Auf `/auswahl/` wählst du pro Verein nur Mitglieder, nur freien Verkauf oder beide Phasen. Der erzeugte ICS-Link abonniert alle gewählten Termine. Öffentlicher Verkauf erscheint nur, wenn der Verein einen konkreten Start mit Uhrzeit nennt. Der Link enthält nur die Vereins- und Phasenauswahl, keine Zugangsdaten.
 
-Das bisherige HSV-Abo bleibt unverändert. PHP/Cron erzeugt weiterhin je Installation eine einzelne statische ICS. Beispiel FC ist ein fiktiver Testverein.
+Das bisherige HSV-Abo bleibt unverändert. PHP/Cron erzeugt je Installation eine einzelne statische ICS nur für Mitglieder. Die eingebauten Hertha- und BVB-Parser, der freie Verkauf und die öffentliche Auswahl sind ausschließlich in Docker verfügbar. Beispiel FC ist ein fiktiver Testverein.
 
 ## Einzelvereinsprofile für Docker und PHP
 

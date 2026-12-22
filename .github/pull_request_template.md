@@ -12,3 +12,5 @@
 - [ ] Kein Spielbeginn, keine Anmeldung zur Verlosung und kein unbestätigter Start im Feed.
 - [ ] Eine Terminverschiebung aktualisiert denselben Eintrag.
 - [ ] Keine Feed-Tokens, Zugangsdaten oder privaten Dateien im PR.
+- [ ] Fixture mit synthetischen Daten unter `docker/fixtures/` verlinkt, unterstützte Wettbewerbe und Grenzen dokumentiert.
+- [ ] Doppelte Zeilen, Zeitumstellung und letzter guter Stand bei defekter Quelle geprüft.
