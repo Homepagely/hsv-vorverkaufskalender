@@ -5,7 +5,7 @@ import hashlib, os, re, threading
 from pathlib import Path
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from club_profile import load_profile, parse_json_feed
-from multi_club import (form_selection, load_clubs, make_adapters, parse_selection,
+from multi_club import (berlin_start, form_selection, load_clubs, make_adapters, parse_selection,
                         public_base, refresh_club, selected_events, selector_page)
 from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlsplit
@@ -59,18 +59,24 @@ def parse(html, include_free=False):
         markers=list(KINDS.finditer(info))
         for i,k in enumerate(markers):
             snippet=info[k.end():markers[i+1].start() if i+1<len(markers) else len(info)]
-            m=START.search(snippet)
+            # A later kickoff, draw or queue time must not fill an open sale.
+            snippet = re.sub(
+                r"^\s*(?:am\s+)?(?:(?:Mo|Di|Mi|Do|Fr|Sa|So)\.?,?\s*)?(?:den\s+)?",
+                "", snippet, flags=re.I,
+            )
+            m = START.match(snippet)
             if not m: continue
             d,mo,y,h,mi=m.groups()
-            try:
-                sale=datetime(year(y) if y else game.year,int(mo),int(d),int(h),int(mi or 0),tzinfo=BERLIN)
-                if not y and sale.date()>game.date(): sale=sale.replace(year=sale.year-1)
-            except ValueError: continue
-            if not timedelta(0)<=game.date()-sale.date()<=timedelta(days=120): continue
             mode="Freier Vorverkauf" if k[1].lower().startswith("freier") else "Mitgliedervorverkauf"
             if mode == "Freier Vorverkauf" and not include_free: continue
+            sale_year = year(y) if y else game.year - ((int(mo), int(d)) > (game.month, game.day))
+            sale = berlin_start(str(sale_year), mo, d, h, mi)
+            if not timedelta(0) <= game.date() - sale.date() <= timedelta(days=120):
+                raise ValueError("HSV-Verkaufsdatum außerhalb des erwarteten Fensters")
             season=game.year-(game.month<7)
             key="|".join((str(season),home.casefold(),away.casefold(),mode))
+            if key in events and events[key][0] != sale:
+                raise ValueError("Widersprüchliche HSV-Termine")
             events[key]=(sale,f"{home} – {away}: {mode}",sources[0] if sources else SOURCE)
     if not match_rows: raise ValueError("Keine HSV-Spielzeilen gefunden; HTML-Struktur prüfen")
     return events
@@ -96,7 +102,7 @@ def ical(events,now,profile=None,*,updated=None):
                       "DESCRIPTION:"+esc("Veröffentlichter Vorverkaufsbeginn. Quelle: "+link),
                       "URL:"+link,"TRANSP:TRANSPARENT","END:VEVENT"])
     return ("\r\n".join(map(fold,lines+["END:VCALENDAR"]))+"\r\n").encode()
-def make_handler(route, cache, multi=None, now_fn=lambda: datetime.now(UTC)):
+def make_handler(route, cache, multi=None, now_fn=lambda: datetime.now(UTC), *, calendar_name="Ticketvorverkauf"):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -150,7 +156,7 @@ def make_handler(route, cache, multi=None, now_fn=lambda: datetime.now(UTC)):
                 self.send_error(503, "Calendar temporarily unavailable")
                 return
             events, updated = data
-            self.write_feed(ical(events, now_fn(), {"name": "Ticketvorverkauf"}, updated=updated))
+            self.write_feed(ical(events, now_fn(), {"name": calendar_name}, updated=updated))
 
         def do_GET(self):
             requested = urlsplit(self.path)
@@ -191,6 +197,19 @@ def fetch_source(source, mime):
         return body.decode(response.headers.get_content_charset() or "utf-8")
 
 
+def update_legacy(cache, events, now, profile=None):
+    if cache.exists() and not any(start >= now for start, _, _ in events.values()):
+        starts = re.findall(rb"^DTSTART:(\d{8}T\d{6}Z)", cache.read_bytes(), re.M)
+        if any(start >= stamp(now).encode() for start in starts):
+            raise ValueError("Keine kommenden Termine, letzter Feed bleibt erhalten")
+    payload = ical(events, now, profile)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    temp = cache.with_suffix(".tmp")
+    temp.write_bytes(payload)
+    temp.replace(cache)
+    return payload.count(b"BEGIN:VEVENT")
+
+
 def main():
     lock=threading.Lock()
     token=os.environ.get("FEED_TOKEN","").strip()
@@ -213,32 +232,29 @@ def main():
         multi_interval = max(900, int(os.environ.get("MULTI_CHECK_SECONDS", "86400")))
 
         def multi_updater(club):
+            retry = 900
             while True:
                 now = datetime.now(UTC)
                 try:
                     count = refresh_club(club, adapters, directory, fetch_source, now)
                     print(f"{now.isoformat()} {club['id']} OK: {count} Termine aus der Quelle", flush=True)
+                    retry = 900
                     delay = multi_interval
                 except Exception as exc:
                     print(f"{club['id']} Quellabruf fehlgeschlagen: {exc}", flush=True)
-                    delay = 900
+                    delay = retry
+                    retry = min(multi_interval, retry * 2)
                 threading.Event().wait(delay)
 
         for club in clubs.values():
             threading.Thread(target=multi_updater, args=(club,), daemon=True).start()
     def refresh():
         try:
-            with build_opener(NoRedirect()).open(Request(source,headers={"User-Agent":"Vorverkaufskalender/1.0","Accept":"application/json" if profile else "text/html"}),timeout=25) as r:
-                body=r.read(8_000_001)
-                if len(body)>8_000_000: raise ValueError("HTML zu groß")
-                decoded=body.decode(r.headers.get_content_charset() or "utf-8")
-                events=parse_json_feed(decoded,profile) if profile else parse(decoded,include_free=include_free)
-            now=datetime.now(UTC)
-            payload=ical(events,now,profile)
-            if not events and cache.exists() and b"BEGIN:VEVENT" in cache.read_bytes(): raise ValueError("Unerwartet leer, letzter Feed bleibt erhalten")
-            cache.parent.mkdir(parents=True,exist_ok=True)
-            temp=cache.with_suffix(".tmp"); temp.write_bytes(payload); temp.replace(cache)
-            print(f"{now.isoformat()} OK: {payload.count(b'BEGIN:VEVENT')} Termine",flush=True)
+            decoded = fetch_source(source, "application/json" if profile else "text/html")
+            events = parse_json_feed(decoded, profile) if profile else parse(decoded, include_free=include_free)
+            now = datetime.now(UTC)
+            count = update_legacy(cache, events, now, profile)
+            print(f"{now.isoformat()} OK: {count} Termine", flush=True)
         except Exception as e: print(f"Quellabruf fehlgeschlagen: {e}",flush=True)
     def updater():
         while True:
